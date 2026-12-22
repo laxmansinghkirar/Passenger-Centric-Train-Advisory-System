@@ -122,9 +122,14 @@ st.markdown("""
     """, unsafe_allow_html=True)
 
 # -----------------------------------------------------------------------------
-# 2. SYSTEM LOGIC (CLOUD READY)
+# 2. SYSTEM LOGIC (CLOUD READY & LOW-RAM OPTIMIZED)
 # -----------------------------------------------------------------------------
-@st.cache_data
+FEATURE_COLS = [
+    'Source_Encoded', 'Destination_Encoded', 'Train_ID_Encoded',
+    'Weather_Encoded', 'Season_Encoded', 'Festival_Encoded', 'Distance'
+]
+
+@st.cache_resource
 def load_system():
     current_dir = os.path.dirname(os.path.abspath(__file__))
     csv_path = os.path.join(current_dir, 'railway_data.csv')
@@ -181,11 +186,9 @@ def load_system():
             le = LabelEncoder()
             df[f'{col}_Encoded'] = le.fit_transform(df[col])
             encoders[col] = le
-        feature_cols = ['Source_Encoded', 'Destination_Encoded', 'Train_ID_Encoded',
-                        'Weather_Encoded', 'Season_Encoded', 'Festival_Encoded', 'Distance']
-        model = RandomForestRegressor(n_estimators=50, random_state=42)
-        model.fit(df[feature_cols], df['Delay'])
-        preds = np.clip(model.predict(df[feature_cols]), 0, None)
+        model = RandomForestRegressor(n_estimators=30, max_depth=12, random_state=42, n_jobs=1)
+        model.fit(df[FEATURE_COLS], df['Delay'])
+        preds = np.clip(model.predict(df[FEATURE_COLS]), 0, None)
         model_mae = round(mean_absolute_error(df['Delay'], preds), 2)
         model_conf = round(max(0.0, r2_score(df['Delay'], preds)) * 100, 1)
 
@@ -269,7 +272,7 @@ if valid_stations:
         dist_val = route_info['Distance'].median() if not route_info.empty else df['Distance'].median()
 
         try:
-            inputs = [
+            input_df = pd.DataFrame([[
                 encoders['Source'].transform([source])[0],
                 encoders['Destination'].transform([destination])[0],
                 encoders['Train_ID'].transform([selected_train_id])[0],
@@ -277,8 +280,8 @@ if valid_stations:
                 encoders['Season'].transform([selected_season])[0],
                 encoders['Festival'].transform([selected_festival])[0],
                 dist_val
-            ]
-            predicted_delay = round(max(0.0, float(model.predict([inputs])[0])), 1)
+            ]], columns=FEATURE_COLS)
+            predicted_delay = round(max(0.0, float(model.predict(input_df)[0])), 1)
 
             train_history = df[df['Train_ID'] == selected_train_id]
             cancel_prob, ontime_prob = 0.0, 0.0
@@ -356,7 +359,7 @@ if valid_stations:
                         legend=dict(font=dict(color='#000000', size=12)),
                         annotations=[dict(text=f'{int(ontime_prob)}%', x=0.5, y=0.5, font_size=30, font_color='#000000', showarrow=False)]
                     )
-                    st.plotly_chart(fig_donut, use_container_width=True)
+                    st.plotly_chart(fig_donut, width='stretch')
 
                 with g2:
                     train_reasons = train_history['Reason'].value_counts().reset_index()
@@ -371,7 +374,7 @@ if valid_stations:
                         title=dict(text="<b>Delay Factors</b>", font=dict(color='#000000', size=16)),
                         showlegend=False
                     )
-                    st.plotly_chart(fig_pie, use_container_width=True)
+                    st.plotly_chart(fig_pie, width='stretch')
 
             with tab_trends:
                 t1, t2 = st.columns(2)
@@ -392,7 +395,7 @@ if valid_stations:
                         xaxis=dict(tickfont=dict(color='#000000'), title_font=dict(color='#000000')),
                         yaxis=dict(tickfont=dict(color='#000000'), title_font=dict(color='#000000'), gridcolor='#e0e0e0')
                     )
-                    st.plotly_chart(fig_bar, use_container_width=True)
+                    st.plotly_chart(fig_bar, width='stretch')
 
                 with t2:
                     season_impact = df.groupby('Season')['Delay'].mean().reset_index().sort_values(by='Delay')
@@ -410,7 +413,7 @@ if valid_stations:
                         xaxis=dict(tickfont=dict(color='#000000'), title_font=dict(color='#000000')),
                         yaxis=dict(tickfont=dict(color='#000000'), title_font=dict(color='#000000'), gridcolor='#e0e0e0')
                     )
-                    st.plotly_chart(fig_season, use_container_width=True)
+                    st.plotly_chart(fig_season, width='stretch')
 
         except Exception as e:
             st.error("Error in Calculation")
